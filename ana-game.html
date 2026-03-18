@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Feed Ana!</title>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --bg: #12071f; --surface: #1e0f35;
+            --pink: #ff4d8d; --pink-dark: #b81f56;
+            --gold: #ffd700; --teal: #4ecdc4;
+        }
+        body {
+            background: var(--bg); min-height: 100vh;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            font-family: 'Press Start 2P', monospace; overflow: hidden;
+        }
+        body::after {
+            content: ''; position: fixed; inset: 0;
+            background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.07) 2px, rgba(0,0,0,0.07) 4px);
+            pointer-events: none; z-index: 999;
+        }
+        .stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+        .star  { position: absolute; background: white; }
+        .wrap  { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+
+        /* === TITLE === */
+        .title {
+            font-size: 1.4rem; color: var(--pink);
+            text-shadow: 4px 4px 0 var(--pink-dark), 8px 8px 0 rgba(0,0,0,0.3);
+            letter-spacing: 2px; animation: bob 1.8s ease-in-out infinite;
+        }
+        @keyframes bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-5px)} }
+
+        /* === HUD === */
+        .hud { display: flex; align-items: center; gap: 12px; }
+        .hud-label { color: var(--gold); font-size: 0.4rem; }
+        .hearts { display: flex; gap: 3px; align-items: center; }
+        .heart { font-size: 0.85rem; filter: grayscale(1) brightness(0.3); transition: filter 0.2s; }
+        .heart.on { filter: none; animation: hpop 0.3s cubic-bezier(0.34,1.56,0.64,1); }
+        @keyframes hpop { 0%{transform:scale(1)} 50%{transform:scale(1.6)} 100%{transform:scale(1)} }
+        .score { color: var(--teal); font-size: 0.4rem; }
+
+        /* === GAME FRAME === */
+        .frame {
+            position: relative; width: 720px; height: 420px;
+            background: var(--surface); border: 4px solid var(--pink);
+            outline: 4px solid var(--bg);
+            box-shadow: 0 0 0 8px var(--pink-dark), 0 0 60px rgba(255,77,141,0.25), inset 0 0 60px rgba(0,0,0,0.6);
+        }
+        .fc { position: absolute; font-size: 0.55rem; color: var(--gold); }
+        .fc.tl{top:6px;left:8px} .fc.tr{top:6px;right:8px}
+        .fc.bl{bottom:6px;left:8px} .fc.br{bottom:6px;right:8px}
+
+        /* === CHARACTER === */
+        .char-wrap {
+            position: absolute; left: 50%; top: 50%;
+            transform: translate(-50%, -50%) scale(1);
+            transform-origin: center 88%; z-index: 10;
+        }
+        .char-wrap.nom { animation: nomBounce 0.3s ease; }
+        @keyframes nomBounce {
+            0%  { transform: translate(-50%,-50%) scale(var(--cs,1)); }
+            40% { transform: translate(-50%,-56%) scale(calc(var(--cs,1)*1.07)); }
+            100%{ transform: translate(-50%,-50%) scale(var(--cs,1)); }
+        }
+        .char-wrap.shake { animation: shake 0.07s linear infinite; }
+        @keyframes shake {
+            0%  { transform: translate(calc(-50% - 4px),-50%) scale(var(--cs,1)) rotate(-1.5deg); }
+            100%{ transform: translate(calc(-50% + 4px),-50%) scale(var(--cs,1)) rotate( 1.5deg); }
+        }
+
+        /* === PHOTO === */
+        #anaPhoto {
+            width: 190px; height: auto; display: block;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(255,77,141,0.4);
+        }
+        #anaPhoto.redeye {
+            filter: drop-shadow(0 0 10px #ff0000) drop-shadow(0 0 20px #ff0000);
+        }
+
+        /* === MOUTH OVERLAY ===
+           Photo original: 540 x 960 px
+           Displayed at: 190 x 338 px  (190/540 * 960 = 337.8)
+           Mouth center in photo: ~x=255 (47%), ~y=660 (69%)
+           At display size: x = 89px,  y = 233px
+           Overlay 70x44, centered:  left = 54px,  top = 211px  */
+        #mouthOverlay {
+            position: absolute;
+            left: 64px;
+            top: 185px;
+            width: 70px;
+            height: 44px;
+            display: none;
+            pointer-events: none;
+            z-index: 5;
+            transform: rotate(-7deg);
+        }
+
+        /* === SPEECH BUBBLE === */
+        .bubble {
+            position: absolute; top: -58px; left: 50%; transform: translateX(-50%);
+            background: white; color: #111; font-size: 0.52rem;
+            padding: 6px 10px; border: 3px solid #111;
+            white-space: nowrap; opacity: 0; transition: opacity 0.15s;
+            line-height: 1.8; pointer-events: none;
+        }
+        .bubble::after {
+            content: ''; position: absolute; bottom: -9px; left: 50%; transform: translateX(-50%);
+            border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 9px solid #111;
+        }
+        .bubble.show { opacity: 1; }
+
+        /* === FOOD ITEMS === */
+        .food {
+            position: absolute; font-size: 2.2rem; cursor: grab;
+            user-select: none; z-index: 20;
+            filter: drop-shadow(2px 2px 0 rgba(0,0,0,0.7));
+            transition: transform 0.12s, filter 0.12s;
+        }
+        .food:hover:not(.dragging) { transform: scale(1.2) rotate(-8deg); }
+        .food.dragging { cursor: grabbing; z-index: 100; transform: scale(1.35); filter: drop-shadow(3px 3px 0 rgba(0,0,0,0.8)); }
+        .food.close { transform: scale(1.45); filter: drop-shadow(0 0 10px var(--gold)) drop-shadow(2px 2px 0 rgba(0,0,0,0.6)); }
+        .food.gone { pointer-events: none; animation: eatPop 0.22s ease forwards; }
+        @keyframes eatPop { 0%{opacity:1;transform:scale(1.3) rotate(0)} 100%{opacity:0;transform:scale(0) rotate(200deg)} }
+
+        /* === FLOATING NOM TEXT === */
+        .nom-txt {
+            position: absolute; font-size: 0.7rem; color: var(--gold);
+            pointer-events: none; text-shadow: 2px 2px 0 rgba(0,0,0,0.6);
+            animation: floatUp 0.9s ease forwards; z-index: 50;
+        }
+        @keyframes floatUp { 0%{opacity:1;transform:translateY(0) scale(1)} 50%{opacity:1;transform:translateY(-28px) scale(1.2)} 100%{opacity:0;transform:translateY(-62px) scale(0.8)} }
+
+        /* === HINT === */
+        .hint {
+            position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+            color: rgba(255,255,255,0.2); font-size: 0.26rem; pointer-events: none; letter-spacing: 1px;
+        }
+
+        /* === EXPLOSION CANVAS === */
+        #boom { position: fixed; inset: 0; z-index: 900; pointer-events: none; }
+
+        /* === GAME OVER === */
+        .gameover {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.9);
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 1000; gap: 22px;
+        }
+        .gameover.show { display: flex; }
+        .go-title {
+            font-size: 2.6rem; color: var(--pink);
+            text-shadow: 6px 6px 0 var(--pink-dark), 12px 12px 0 rgba(0,0,0,0.3);
+            animation: popIn 0.4s cubic-bezier(0.34,1.56,0.64,1);
+        }
+        .go-sub {
+            font-size: 0.52rem; color: rgba(255,255,255,0.65);
+            line-height: 3; text-align: center;
+            animation: popIn 0.4s 0.1s cubic-bezier(0.34,1.56,0.64,1) both;
+        }
+        .go-score {
+            font-size: 0.45rem; color: var(--gold);
+            animation: popIn 0.4s 0.15s cubic-bezier(0.34,1.56,0.64,1) both;
+        }
+        @keyframes popIn { 0%{transform:scale(0) rotate(-10deg);opacity:0} 100%{transform:scale(1) rotate(0);opacity:1} }
+        .play-again {
+            background: var(--pink); color: white; border: none; border-bottom: 5px solid var(--pink-dark);
+            padding: 14px 28px; font-family: 'Press Start 2P', monospace; font-size: 0.62rem;
+            cursor: pointer; letter-spacing: 1px; transition: transform 0.07s, border-bottom-width 0.07s;
+            animation: popIn 0.4s 0.2s cubic-bezier(0.34,1.56,0.64,1) both;
+        }
+        .play-again:hover { transform: translateY(-2px); }
+        .play-again:active { transform: translateY(3px); border-bottom-width: 2px; }
+    </style>
+</head>
+<body>
+
+<canvas id="boom"></canvas>
+
+<!-- ======================================================
+     GAME OVER SCREEN — edit text below
+     ====================================================== -->
+<div class="gameover" id="gameover">
+    <div class="go-title" id="goTitle">&#128165; Boom!</div>
+    <div class="go-sub" id="goSub">ანა გასკდა<br>ნამეტანი მოუვიდა...</div>
+    <div class="go-score" id="goScore"></div>
+    <button class="play-again" onclick="restart()">&#9654; თავიდან ცდა</button>
+</div>
+
+<div class="stars" id="stars"></div>
+
+<div class="wrap">
+    <!-- ======================================================
+         TITLE — edit text below
+         ====================================================== -->
+    <div class="title">&#9733; აჭამე ანას &#9733;</div>
+
+    <div class="hud">
+        <!-- FULLNESS LABEL — edit text below -->
+        <span class="hud-label">გაძღომა</span>
+        <div class="hearts" id="hearts"></div>
+        <span class="score" id="score">0 / 10</span>
+    </div>
+
+    <div class="frame" id="frame">
+        <span class="fc tl">&#9733;</span>
+        <span class="fc tr">&#9733;</span>
+        <span class="fc bl">&#9733;</span>
+        <span class="fc br">&#9733;</span>
+
+        <div class="char-wrap" id="charWrap">
+            <!-- DEFAULT BUBBLE TEXT — edit below -->
+            <div class="bubble" id="bubble">სვეჟია</div>
+
+            <!-- Ana's real photo -->
+            <img id="anaPhoto" src="anagame.jpg" alt="Ana" draggable="false">
+
+            <!-- Open mouth overlay (SVG) positioned precisely over Ana's mouth in the photo.
+                 Adjust left/top below if the mouth needs repositioning. -->
+            <div id="mouthOverlay">
+                <svg viewBox="0 0 70 44" width="70" height="44" xmlns="http://www.w3.org/2000/svg">
+                    <!-- Outer lip skin tone (blends with photo) -->
+                    <ellipse cx="35" cy="22" rx="35" ry="22" fill="#d4a090"/>
+                    <!-- Lip color -->
+                    <ellipse cx="35" cy="22" rx="33" ry="20" fill="#c07868"/>
+                    <!-- Dark mouth interior -->
+                    <ellipse cx="35" cy="24" rx="25" ry="14" fill="#1a0808"/>
+                    <!-- Top teeth (4) -->
+                    <rect x="13" y="13" width="11" height="9" rx="2" fill="white"/>
+                    <rect x="25" y="11" width="10" height="9" rx="2" fill="white"/>
+                    <rect x="36" y="11" width="10" height="9" rx="2" fill="white"/>
+                    <rect x="47" y="13" width="10" height="9" rx="2" fill="white"/>
+                    <!-- Bottom teeth (3) -->
+                    <rect x="19" y="32" width="10" height="7" rx="2" fill="#f5e0d8"/>
+                    <rect x="30" y="33" width="10" height="7" rx="2" fill="#f5e0d8"/>
+                    <rect x="41" y="32" width="10" height="7" rx="2" fill="#f5e0d8"/>
+                    <!-- Tongue -->
+                    <ellipse cx="35" cy="36" rx="13" ry="8" fill="#e84d7a"/>
+                    <line x1="35" y1="30" x2="35" y2="42" stroke="#c0204d" stroke-width="1.2" opacity="0.4"/>
+                    <!-- Upper lip highlight -->
+                    <ellipse cx="35" cy="13" rx="14" ry="4" fill="#e08878" opacity="0.5"/>
+                </svg>
+            </div>
+        </div>
+
+        <!-- HINT TEXT — edit below -->
+        <div class="hint">ჩააგნისე პირში საჭმელი</div>
+    </div>
+</div>
+
+<script>
+const FOODS = ['\u{1F355}','\u{1F354}','\u{1F382}','\u{1F369}','\u{1F35F}','\u{1F9C1}','\u{1F366}','\u{1F36A}','\u{1F32E}','\u{1F363}'];
+
+// ======================================================
+// SAYINGS — edit these! (shown after each food eaten)
+// ======================================================
+const SAYINGS = [
+    'სვეჟია!',
+    'დაუშვი კიდე!',
+    'უფფფ!',
+    'Nom nom nom!',
+    "სასწაულია!",
+    'მაიტა კიდე!',
+    'კიდეეეეე!',
+    'ვაი მე...',
+    '...კაი იყო'
+];
+
+// ======================================================
+// NOM WORDS — float up when food is eaten
+// ======================================================
+const NOM_WORDS = ['უფფ', 'ნომ', 'ჩეიტკბარუნებ თითებს', 'იფიფიფ', 'პიკანტურია!'];
+
+// ======================================================
+// SCORE TEXT — shown on game over screen
+// ======================================================
+function scoreText(max) { return 'ანამ ' + max + ' კერძი შეჭამა...'; }
+
+const COLORS   = ['#ff4d8d','#ffd700','#4ecdc4','#ff6b6b','#a29bfe','#fdcb6e','#00cec9','#fd79a8','#55efc4'];
+const FOOD_EMO = ['\u{1F355}','\u{1F354}','\u{1F382}','\u{1F369}','\u{1F35F}','\u{1F9C1}','\u{1F366}','\u{1F36A}','\u{1F32E}','\u{1F363}','\u{1F4A5}','\u2B50','\u2728','\u{1F4AB}'];
+const MAX = 10;
+
+// Food positions around the frame edges (frame is 720x420)
+const POS = [
+    {l:18,  t:18},   {l:572, t:18},
+    {l:18,  t:178},  {l:578, t:178},
+    {l:18,  t:340},  {l:574, t:340},
+    {l:265, t:8},    {l:265, t:360},
+    {l:594, t:90},   {l:8,   t:90},
+];
+
+let full=0, gameOn=true, drag=null, cs=1;
+const frame    = document.getElementById('frame');
+const charWrap = document.getElementById('charWrap');
+const bubble   = document.getElementById('bubble');
+const mOverlay = document.getElementById('mouthOverlay');
+const anaPhoto = document.getElementById('anaPhoto');
+const heartsEl = document.getElementById('hearts');
+const scoreEl  = document.getElementById('score');
+
+// Mouth position as fraction of the displayed charWrap bounding rect.
+// Photo: 540x960 original, displayed at 190x338px.
+// Mouth at ~47% horizontal, ~69% vertical within the image.
+// Adjust MX/MY here if the open-mouth overlay needs repositioning.
+const MX = 0.47, MY = 0.60;
+
+// ---- STARS ----
+(function() {
+    const s = document.getElementById('stars');
+    for (let i = 0; i < 70; i++) {
+        const d = document.createElement('div');
+        const sz = Math.random() > 0.65 ? 2 : 1;
+        d.className = 'star';
+        d.style.cssText = 'width:'+sz+'px;height:'+sz+'px;left:'+(Math.random()*100)+'%;top:'+(Math.random()*100)+'%;opacity:'+(0.15+Math.random()*0.85).toFixed(2)+';animation:twinkle '+(2+Math.random()*4).toFixed(1)+'s '+(Math.random()*5).toFixed(1)+'s infinite;';
+        s.appendChild(d);
+    }
+    const st = document.createElement('style');
+    st.textContent = '@keyframes twinkle{0%,100%{opacity:0.1}50%{opacity:1}}';
+    document.head.appendChild(st);
+})();
+
+// ---- HEARTS ----
+function initHearts() {
+    heartsEl.innerHTML = '';
+    for (let i = 0; i < MAX; i++) {
+        const h = document.createElement('span');
+        h.className = 'heart';
+        h.textContent = String.fromCodePoint(0x1F354); // burger
+        heartsEl.appendChild(h);
+    }
+}
+function updateHUD() {
+    heartsEl.querySelectorAll('.heart').forEach((h, i) => {
+        const was = h.classList.contains('on');
+        h.classList.toggle('on', i < full);
+        if (!was && i < full) { h.style.animation='none'; void h.offsetWidth; h.style.animation=''; }
+    });
+    scoreEl.textContent = full + ' / ' + MAX;
+}
+
+// ---- FOODS ----
+function initFoods() {
+    frame.querySelectorAll('.food').forEach(f => f.remove());
+    const emojis = [
+        String.fromCodePoint(0x1F355), // pizza
+        String.fromCodePoint(0x1F354), // burger
+        String.fromCodePoint(0x1F382), // cake
+        String.fromCodePoint(0x1F369), // donut
+        String.fromCodePoint(0x1F35F), // fries
+        String.fromCodePoint(0x1F9C1), // cupcake
+        String.fromCodePoint(0x1F366), // ice cream
+        String.fromCodePoint(0x1F36A), // cookie
+        String.fromCodePoint(0x1F32E), // taco
+        String.fromCodePoint(0x1F363), // sushi
+    ];
+    emojis.forEach((emoji, i) => {
+        const el = document.createElement('div');
+        el.className = 'food';
+        el.textContent = emoji;
+        el.style.left = POS[i].l + 'px';
+        el.style.top  = POS[i].t + 'px';
+        el.addEventListener('mousedown', mdDown);
+        el.addEventListener('touchstart', tdStart, { passive: false });
+        frame.appendChild(el);
+    });
+}
+
+// ---- DRAG (mouse) ----
+function mdDown(e) { if (!gameOn) return; e.preventDefault(); drag=e.currentTarget; drag.classList.add('dragging'); document.addEventListener('mousemove',mdMove); document.addEventListener('mouseup',mdUp); }
+function mdMove(e) { if (!drag) return; moveDrag(e.clientX,e.clientY); checkNear(e.clientX,e.clientY); }
+function mdUp(e)   { document.removeEventListener('mousemove',mdMove); document.removeEventListener('mouseup',mdUp); endDrag(e.clientX,e.clientY); }
+
+// ---- DRAG (touch) ----
+function tdStart(e) { if (!gameOn) return; e.preventDefault(); drag=e.currentTarget; drag.classList.add('dragging'); document.addEventListener('touchmove',tdMove,{passive:false}); document.addEventListener('touchend',tdEnd); }
+function tdMove(e)  { e.preventDefault(); if (!drag) return; const t=e.touches[0]; moveDrag(t.clientX,t.clientY); checkNear(t.clientX,t.clientY); }
+function tdEnd(e)   { document.removeEventListener('touchmove',tdMove); document.removeEventListener('touchend',tdEnd); const t=e.changedTouches[0]; endDrag(t.clientX,t.clientY); }
+
+function moveDrag(cx, cy) {
+    const r = frame.getBoundingClientRect();
+    drag.style.left = (cx - r.left - 22) + 'px';
+    drag.style.top  = (cy - r.top  - 22) + 'px';
+}
+
+// ---- MOUTH PROXIMITY ----
+function getMouth() {
+    const r = charWrap.getBoundingClientRect();
+    return { x: r.left + r.width * MX, y: r.top + r.height * MY };
+}
+function checkNear(cx, cy) {
+    const m = getMouth();
+    const near = Math.hypot(cx - m.x, cy - m.y) < 68;
+    drag.classList.toggle('close', near);
+    mOverlay.style.display = near ? 'block' : 'none';
+}
+function endDrag(cx, cy) {
+    if (!drag) return;
+    drag.classList.remove('dragging', 'close');
+    mOverlay.style.display = 'none';
+    const m = getMouth();
+    if (Math.hypot(cx - m.x, cy - m.y) < 72) eat(drag, cx, cy);
+    drag = null;
+}
+
+// ---- EAT ----
+function eat(el, cx, cy) {
+    full = Math.min(full + 1, MAX);
+    mOverlay.style.display = 'block';
+    charWrap.classList.remove('nom'); void charWrap.offsetWidth; charWrap.classList.add('nom');
+    setTimeout(() => { mOverlay.style.display = 'none'; charWrap.classList.remove('nom'); }, 380);
+    el.classList.add('gone'); setTimeout(() => el.remove(), 230);
+    spawnNom(cx, cy);
+    showBubble(SAYINGS[full - 1]);
+    updateHUD();
+    grow();
+    if (full >= MAX) setTimeout(explode, 750);
+}
+
+// ---- GROW ----
+function grow() {
+    cs = 1 + (full / MAX) * 1.4;
+    charWrap.style.setProperty('--cs', cs);
+    charWrap.style.transform = 'translate(-50%,-50%) scale(' + cs + ')';
+    charWrap.style.transformOrigin = 'center 88%';
+    if (full >= 6) anaPhoto.classList.add('redeye');
+    if (full >= 7) charWrap.classList.add('shake');
+}
+
+// ---- BUBBLE ----
+let bTimer;
+function showBubble(txt) {
+    bubble.textContent = txt;
+    bubble.classList.add('show');
+    clearTimeout(bTimer);
+    bTimer = setTimeout(() => bubble.classList.remove('show'), 1900);
+}
+
+// ---- FLOATING NOM TEXT ----
+function spawnNom(cx, cy) {
+    const el = document.createElement('div');
+    el.className = 'nom-txt';
+    el.textContent = NOM_WORDS[Math.floor(Math.random() * NOM_WORDS.length)];
+    const r = frame.getBoundingClientRect();
+    el.style.left = (cx - r.left - 20) + 'px';
+    el.style.top  = (cy - r.top  - 30) + 'px';
+    frame.appendChild(el);
+    setTimeout(() => el.remove(), 920);
+}
+
+// ---- EXPLOSION ----
+function explode() {
+    gameOn = false;
+    charWrap.classList.remove('shake', 'nom');
+    mOverlay.style.display = 'none';
+
+    const canvas = document.getElementById('boom');
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+    const ctx = canvas.getContext('2d');
+    const r = charWrap.getBoundingClientRect();
+    const ox = r.left + r.width / 2, oy = r.top + r.height / 2;
+    charWrap.style.transition = 'opacity 0.08s'; charWrap.style.opacity = '0';
+    ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const foodEmojis = [
+        String.fromCodePoint(0x1F355), String.fromCodePoint(0x1F354),
+        String.fromCodePoint(0x1F382), String.fromCodePoint(0x1F369),
+        String.fromCodePoint(0x1F35F), String.fromCodePoint(0x1F9C1),
+        String.fromCodePoint(0x1F4A5), String.fromCodePoint(0x2B50),
+        String.fromCodePoint(0x2728),  String.fromCodePoint(0x1F4AB),
+    ];
+    const parts = [];
+    for (let i = 0; i < 120; i++) {
+        const ang = Math.random() * Math.PI * 2, spd = 5 + Math.random() * 16;
+        const emoji = Math.random() > 0.4 ? foodEmojis[Math.floor(Math.random() * foodEmojis.length)] : null;
+        parts.push({ x:ox, y:oy, vx:Math.cos(ang)*spd, vy:Math.sin(ang)*spd-7,
+            sz:7+Math.random()*18, col:COLORS[Math.floor(Math.random()*COLORS.length)],
+            life:1, dec:0.010+Math.random()*0.015, emoji,
+            rot:Math.random()*Math.PI*2, rs:(Math.random()-0.5)*0.2 });
+    }
+    let flash = 0.95;
+    function tick() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (flash > 0) { ctx.fillStyle='rgba(255,255,255,'+flash.toFixed(2)+')'; ctx.fillRect(0,0,canvas.width,canvas.height); flash-=0.09; }
+        let alive = false;
+        parts.forEach(p => {
+            if (p.life <= 0) return; alive = true;
+            p.x+=p.vx; p.y+=p.vy; p.vy+=0.4; p.vx*=0.985; p.life-=p.dec; p.rot+=p.rs;
+            ctx.save(); ctx.globalAlpha=Math.max(0,p.life); ctx.translate(p.x,p.y); ctx.rotate(p.rot);
+            if (p.emoji) { ctx.font=Math.round(p.sz*2)+'px serif'; ctx.fillText(p.emoji,-p.sz,p.sz*0.6); }
+            else { ctx.fillStyle=p.col; const s=p.sz*Math.max(0.2,p.life); ctx.fillRect(-s/2,-s/2,s,s); }
+            ctx.restore();
+        });
+        if (alive || flash > 0) { requestAnimationFrame(tick); }
+        else {
+            ctx.clearRect(0,0,canvas.width,canvas.height);
+            document.getElementById('goScore').textContent = scoreText(MAX);
+            document.getElementById('gameover').classList.add('show');
+        }
+    }
+    setTimeout(tick, 90);
+}
+
+// ---- RESTART ----
+function restart() {
+    full=0; cs=1; gameOn=true;
+    charWrap.style.opacity='1';
+    charWrap.style.transform='translate(-50%,-50%) scale(1)';
+    charWrap.style.setProperty('--cs',1);
+    charWrap.classList.remove('shake','nom');
+    anaPhoto.classList.remove('redeye');
+    mOverlay.style.display='none';
+    bubble.classList.remove('show');
+    document.getElementById('boom').getContext('2d').clearRect(0,0,window.innerWidth,window.innerHeight);
+    document.getElementById('gameover').classList.remove('show');
+    updateHUD(); initFoods();
+}
+
+// ---- BOOT ----
+initHearts(); updateHUD(); initFoods();
+</script>
+</body>
+</html>

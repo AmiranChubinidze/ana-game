@@ -25,25 +25,30 @@
         }
         .stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
         .star  { position: absolute; background: white; }
-        .wrap  { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+        .wrap  { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
 
         /* === TITLE === */
         .title {
-            font-size: 1.4rem; color: var(--pink);
+            font-size: clamp(0.6rem, 3.5vw, 1.4rem); color: var(--pink);
             text-shadow: 4px 4px 0 var(--pink-dark), 8px 8px 0 rgba(0,0,0,0.3);
             letter-spacing: 2px; animation: bob 1.8s ease-in-out infinite;
         }
         @keyframes bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-5px)} }
 
         /* === HUD === */
-        .hud { display: flex; align-items: center; gap: 12px; }
-        .hud-label { color: var(--gold); font-size: 0.4rem; }
+        .hud { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 100vw; padding: 0 8px; }
+        .hud-label { color: var(--gold); font-size: clamp(0.28rem, 1.8vw, 0.4rem); }
         .hearts { display: flex; gap: 3px; align-items: center; }
-        .heart { font-size: 0.85rem; filter: grayscale(1) brightness(0.3); transition: filter 0.2s; }
+        .heart { font-size: clamp(0.55rem, 2.2vw, 0.85rem); filter: grayscale(1) brightness(0.3); transition: filter 0.2s; }
         .heart.on { filter: none; animation: hpop 0.3s cubic-bezier(0.34,1.56,0.64,1); }
         @keyframes hpop { 0%{transform:scale(1)} 50%{transform:scale(1.6)} 100%{transform:scale(1)} }
-        .score { color: var(--teal); font-size: 0.4rem; }
+        .score { color: var(--teal); font-size: clamp(0.28rem, 1.8vw, 0.4rem); }
 
+        /* === FRAME WRAPPER (handles responsive scaling) === */
+        .frame-wrapper {
+            position: relative;
+            /* width/height set by JS based on viewport */
+        }
         /* === GAME FRAME === */
         .frame {
             position: relative; width: 720px; height: 420px;
@@ -153,7 +158,7 @@
         }
         .gameover.show { display: flex; }
         .go-title {
-            font-size: 2.6rem; color: var(--pink);
+            font-size: clamp(1.4rem, 6vw, 2.6rem); color: var(--pink);
             text-shadow: 6px 6px 0 var(--pink-dark), 12px 12px 0 rgba(0,0,0,0.3);
             animation: popIn 0.4s cubic-bezier(0.34,1.56,0.64,1);
         }
@@ -169,7 +174,7 @@
         @keyframes popIn { 0%{transform:scale(0) rotate(-10deg);opacity:0} 100%{transform:scale(1) rotate(0);opacity:1} }
         .play-again {
             background: var(--pink); color: white; border: none; border-bottom: 5px solid var(--pink-dark);
-            padding: 14px 28px; font-family: 'Press Start 2P', monospace; font-size: 0.62rem;
+            padding: 12px 22px; font-family: 'Press Start 2P', monospace; font-size: clamp(0.4rem, 2.5vw, 0.62rem);
             cursor: pointer; letter-spacing: 1px; transition: transform 0.07s, border-bottom-width 0.07s;
             animation: popIn 0.4s 0.2s cubic-bezier(0.34,1.56,0.64,1) both;
         }
@@ -206,6 +211,7 @@
         <span class="score" id="score">0 / 10</span>
     </div>
 
+    <div class="frame-wrapper" id="frameWrapper">
     <div class="frame" id="frame">
         <span class="fc tl">&#9733;</span>
         <span class="fc tr">&#9733;</span>
@@ -293,8 +299,9 @@ const POS = [
     {l:594, t:90},   {l:8,   t:90},
 ];
 
-let full=0, gameOn=true, drag=null, cs=1;
-const frame    = document.getElementById('frame');
+let full=0, gameOn=true, drag=null, cs=1, gameScale=1;
+const frame       = document.getElementById('frame');
+const frameWrapper = document.getElementById('frameWrapper');
 const charWrap = document.getElementById('charWrap');
 const bubble   = document.getElementById('bubble');
 const mOverlay = document.getElementById('mouthOverlay');
@@ -307,6 +314,20 @@ const scoreEl  = document.getElementById('score');
 // Mouth at ~47% horizontal, ~69% vertical within the image.
 // Adjust MX/MY here if the open-mouth overlay needs repositioning.
 const MX = 0.47, MY = 0.60;
+
+
+// ---- RESPONSIVE SCALING ----
+function updateScale() {
+    const GAME_W = 720, GAME_H = 420;
+    const availW = window.innerWidth  - 8;
+    const availH = window.innerHeight - 110; // leave room for title + HUD
+    gameScale = Math.min(availW / GAME_W, availH / GAME_H, 1);
+    frame.style.transform       = 'scale(' + gameScale + ')';
+    frame.style.transformOrigin = 'top left';
+    frameWrapper.style.width    = Math.round(GAME_W * gameScale) + 'px';
+    frameWrapper.style.height   = Math.round(GAME_H * gameScale) + 'px';
+}
+window.addEventListener('resize', updateScale);
 
 // ---- STARS ----
 (function() {
@@ -381,8 +402,8 @@ function tdEnd(e)   { document.removeEventListener('touchmove',tdMove); document
 
 function moveDrag(cx, cy) {
     const r = frame.getBoundingClientRect();
-    drag.style.left = (cx - r.left - 22) + 'px';
-    drag.style.top  = (cy - r.top  - 22) + 'px';
+    drag.style.left = (cx - r.left - 22) / gameScale + 'px';
+    drag.style.top  = (cy - r.top  - 22) / gameScale + 'px';
 }
 
 // ---- MOUTH PROXIMITY ----
@@ -519,6 +540,7 @@ function restart() {
 }
 
 // ---- BOOT ----
+updateScale();
 initHearts(); updateHUD(); initFoods();
 </script>
 </body>
